@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Activity Bubble Map + Class Picker</title>
+    <style>
+        :root {
+            --primary: #4A90E2;
+            --success: #2ECC71;
+            --error: #E74C3C;
+            --bg: #f4f7f6;
+            --bubble-bg: #ffffff;
+            --center-bubble: #d3d3d3;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow-x: hidden;
+            user-select: none;
+        }
+
+        h1 {
+            color: #333;
+            margin-top: 20px;
+            text-align: center;
+            z-index: 10;
+        }
+
+        /* Controls */
+        .controls {
+            margin: 10px;
+            padding: 10px 20px;
+            background: white;
+            border-radius: 50px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+        }
+
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            border: none;
+            border-radius: 50px;
+            transition: transform 0.1s, box-shadow 0.2s;
+            font-weight: bold;
+        }
+
+        button:active {
+            transform: scale(0.95);
+        }
+
+        #mode-toggle {
+            background-color: var(--primary);
+            color: white;
+            box-shadow: 0 4px 0 #357abd;
+        }
+        #mode-toggle:active {
+            box-shadow: 0 2px 0 #357abd;
+            transform: translateY(2px);
+        }
+
+        /* --- Bubble Map Layout --- */
+        .map-container {
+            position: relative;
+            width: 500px;
+            height: 500px;
+            margin: 20px auto;
+            transition: transform 0.5s ease;
+        }
+
+        /* Shift map left when machine appears */
+        .map-container.test-active {
+            transform: translateX(-150px);
+        }
+
+        .bubble {
+            position: absolute;
+            width: 120px;
+            height: 120px;
+            border-radius: 50%;
+            border: 2px solid #333;
+            background-color: var(--bubble-bg);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 5px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+            transition: all 0.3s ease;
+            cursor: pointer;
+            z-index: 5;
+        }
+
+        .bubble:hover { transform: scale(1.05); border-color: var(--primary); }
+        .bubble.active { border: 4px solid var(--primary); box-shadow: 0 0 20px rgba(74, 144, 226, 0.4); }
+        .bubble.correct { border-color: var(--success); background-color: #e8f8f5; }
+        .bubble.incorrect { animation: shake 0.5s; border-color: var(--error); }
+
+        .center-bubble {
+            width: 160px;
+            height: 160px;
+            background-color: var(--center-bubble);
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 10;
+            font-weight: bold;
+            font-size: 1.1em;
+        }
+        .center-bubble:hover { transform: translate(-50%, -50%) scale(1.05); }
+
+        .line {
+            position: absolute;
+            height: 4px;
+            background-color: #333;
+            transform-origin: 0 50%;
+            z-index: 1;
+        }
+
+        /* --- Input Area --- */
+        .input-area {
+            position: fixed;
+            bottom: 20px;
+            background: white;
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 -4px 20px rgba(0,0,0,0.2);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            width: 90%;
+            max-width: 400px;
+            z-index: 200;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+
+        .input-area.visible { display: flex; animation: slideUp 0.3s ease-out; }
+
+        input[type="text"] {
+            padding: 10px;
+            font-size: 18px;
+            width: 80%;
+            margin-bottom: 10px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            text-align: center;
+        }
+
+        .icon { font-size: 30px; display: block; margin-bottom: 5px; }
+        .bubble-text { font-size: 14px; font-weight: 500; }
+
+        /* --- Realistic Gumball Machine (CSS Art) --- */
+        #gumball-machine-wrapper {
+            position: fixed;
+            right: 5%;
+            top: 50%;
+            transform: translateY(-50%) translateX(200%); /* Hidden offscreen */
+            transition: transform 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            z-index: 50;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        #gumball-machine-wrapper.visible {
+            transform: translateY(-50%) translateX(0);
+        }
+
+        .machine-container {
+            width: 200px;
+            height: 380px;
+            position: relative;
+        }
+
+        /* Glass Globe */
+        .globe {
+            width: 180px;
+            height: 180px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 70% 30%, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0.2) 20%, rgba(255,255,255,0.1) 100%);
+            border: 2px solid rgba(0,0,0,0.1);
+            box-shadow: inset 0 0 20px rgba(255,255,255,0.5), 0 5px 15px rgba(0,0,0,0.1);
+            position: absolute;
+            top: 0;
+            left: 10px;
+            z-index: 10;
+            overflow: hidden;
+            pointer-events: none; /* Let clicks pass through */
+        }
+
+        /* The Base */
+        .machine-base {
+            width: 140px;
+            height: 160px;
+            background: #D32F2F;
+            border-radius: 10px 10px 40px 40px;
+            position: absolute;
+            top: 150px;
+            left: 30px;
+            z-index: 5;
+            box-shadow: inset -10px 0 10px rgba(0,0,0,0.2);
+            border: 2px solid #B71C1C;
+        }
+
+        /* Metal Plate - NOW CLICKABLE */
+        .plate {
+            width: 80px;
+            height: 80px;
+            background: #bdc3c7;
+            border-radius: 10px;
+            position: absolute;
+            top: 40px;
+            left: 30px;
+            border: 2px solid #7f8c8d;
+            box-shadow: inset 2px 2px 5px rgba(255,255,255,0.5);
+            cursor: pointer; /* Show pointer hand */
+            transition: background 0.2s;
+        }
+        .plate:hover {
+            background: #d0d3d4;
+        }
+
+        /* Crank */
+        .crank {
+            width: 15px;
+            height: 50px;
+            background: #95a5a6;
+            position: absolute;
+            top: 15px;
+            left: 32px;
+            border-radius: 5px;
+            transform-origin: 50% 15px; /* Pivot point */
+            transition: transform 0.5s ease-in-out; /* Slower, smoother spin */
+            box-shadow: 2px 2px 5px rgba(0,0,0,0.3);
+            pointer-events: none; /* Let plate handle click */
+        }
+        .crank::after {
+            content: '';
+            width: 25px;
+            height: 15px;
+            background: #7f8c8d;
+            position: absolute;
+            top: 35px;
+            left: -5px;
+            border-radius: 5px;
+        }
+
+        /* Chute Door */
+        .chute-door {
+            width: 50px;
+            height: 35px;
+            background: #333;
+            position: absolute;
+            bottom: 20px;
+            left: 45px;
+            border-radius: 0 0 15px 15px;
+            overflow: hidden;
+            box-shadow: inset 0 5px 5px rgba(0,0,0,0.5);
+        }
+
+        /* Balls inside the globe */
+        .inner-ball {
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 30% 30%, #fff, currentColor);
+            box-shadow: 1px 1px 3px rgba(0,0,0,0.3);
+            transition: transform 0.2s;
+        }
+
+        /* The dispensed ball */
+        .dispensed-ball {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            position: absolute;
+            top: 270px; /* Inside chute */
+            left: 75px;
+            z-index: 100;
+            background: radial-gradient(circle at 30% 30%, #fff, #ffeb3b);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 24px;
+            color: #333;
+            border: 2px solid rgba(0,0,0,0.1);
+            transform: scale(0); /* Hidden initially */
+            box-shadow: 2px 5px 10px rgba(0,0,0,0.2);
+        }
+
+        .dispensed-ball.drop {
+            animation: dropBall 0.8s cubic-bezier(0.5, 0, 0.5, 1.5) forwards;
+        }
+
+        @keyframes dropBall {
+            0% { transform: scale(0.5) translateY(0); opacity: 0; }
+            50% { opacity: 1; }
+            80% { transform: scale(1.2) translateY(80px); }
+            100% { transform: scale(1.5) translateY(120px); } /* Lands below machine */
+        }
+        
+        @keyframes shakeGlobe {
+            0% { transform: translateX(0); }
+            25% { transform: translateX(2px) rotate(1deg); }
+            50% { transform: translateX(-2px) rotate(-1deg); }
+            75% { transform: translateX(2px); }
+            100% { transform: translateX(0); }
+        }
+
+        @keyframes slideUp {
+            from { transform: translateX(-50%) translateY(100%); opacity: 0; }
+            to { transform: translateX(-50%) translateY(0); opacity: 1; }
+        }
+
+        @keyframes shake {
+            0% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            75% { transform: translateX(5px); }
+            100% { transform: translateX(0); }
+        }
+
+        /* Tag Label */
+        .picker-label {
+            background: #fff;
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-weight: bold;
+            margin-top: 10px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            text-align: center;
+            color: #555;
+            font-size: 0.9em;
+        }
+
+        @media (max-width: 900px) {
+            .map-container.test-active { transform: translateX(0); transform: scale(0.8); margin-right: 30%; }
+            #gumball-machine-wrapper { transform: translateY(-50%) translateX(200%) scale(0.8); }
+            #gumball-machine-wrapper.visible { transform: translateY(-50%) translateX(0) scale(0.8); right: 0; }
+        }
+
+        @media (max-width: 600px) {
+             .map-container { transform: scale(0.6); margin-top: -20px; }
+             .map-container.test-active { transform: scale(0.5) translateY(-50px); margin-right: 0; }
+             #gumball-machine-wrapper.visible { top: 75%; right: 50%; transform: translateX(50%) scale(0.7); }
+             .input-area { bottom: 0; }
+        }
+
+    </style>
+</head>
+<body>
+
+    <h1>Activities That I Like To Do</h1>
+
+    <div class="controls">
+        <div id="instruction-text">Tap a bubble to learn!</div>
+        <button id="mode-toggle" onclick="toggleMode()">Switch to TEST Mode</button>
+    </div>
+
+    <!-- Bubble Map -->
+    <div class="map-container" id="map">
+        <!-- Center Bubble -->
+        <div class="bubble center-bubble" onclick="speakText('Activities that I like to do')">
+            Activities that<br>I like to do
+        </div>
+    </div>
+
+    <!-- Input Area for Test Mode -->
+    <div class="input-area" id="input-panel">
+        <h3 id="question-prompt" style="margin:10px 0;">What activity is this?</h3>
+        <div style="display:flex; gap:10px; width:100%; justify-content:center;">
+            <input type="text" id="user-input" placeholder="Type answer..." autocomplete="off">
+            <button id="mic-btn" onclick="startListening()" style="background:#9b59b6; color:white;">🎤 Speak</button>
+        </div>
+        <button onclick="checkAnswer()" style="background:var(--success); color:white; width: 100%; margin-top:10px;">Check Answer</button>
+        <div class="feedback-msg" id="feedback" style="height:20px; margin-top:5px; font-weight:bold;"></div>
+    </div>
+
+    <!-- Gumball Machine Widget -->
+    <div id="gumball-machine-wrapper">
+        <div class="picker-label">Class Picker (1-22)</div>
+        <div class="machine-container">
+            <div class="globe" id="globe-interior">
+                <!-- Balls injected by JS -->
+            </div>
+            <div class="machine-base">
+                <!-- Click event moved to the PLATE -->
+                <div class="plate" onclick="dispenseGumball()">
+                    <div class="crank" id="crank"></div>
+                </div>
+                <div class="chute-door"></div>
+            </div>
+            <!-- The ball that falls out -->
+            <div class="dispensed-ball" id="result-ball"></div>
+        </div>
+        <div class="picker-label" style="margin-top:50px; color:#D32F2F; cursor:pointer;" onclick="resetMachine()">Reset Machine ⟳</div>
+    </div>
+
+    <script>
+        // --- Activity Data ---
+        const activities = [
+            { id: 0, text: "Read books", icon: "📚", fixed: true },
+            { id: 1, text: "Play football", icon: "⚽", fixed: false },
+            { id: 2, text: "Watch TV", icon: "📺", fixed: false },
+            { id: 3, text: "Ride a bike", icon: "🚲", fixed: false },
+            { id: 4, text: "Draw pictures", icon: "🎨", fixed: false },
+            { id: 5, text: "Listen to music", icon: "🎧", fixed: false }
+        ];
+
+        let currentMode = 'learn'; 
+        let activeBubbleIndex = null;
+        let voices = [];
+        
+        // --- Gumball Logic ---
+        let availableNumbers = Array.from({length: 22}, (_, i) => i + 1); // [1...22]
+        let isDispensing = false;
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        // --- Sound Generation ---
+        function playTone(type) {
+            try {
+                if(audioCtx.state === 'suspended') audioCtx.resume();
+                
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                const now = audioCtx.currentTime;
+                
+                if (type === 'success') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(500, now);
+                    osc.frequency.exponentialRampToValueAtTime(1000, now + 0.1);
+                    gain.gain.setValueAtTime(0.1, now);
+                    gain.gain.linearRampToValueAtTime(0, now + 0.5);
+                    osc.start();
+                    osc.stop(now + 0.5);
+                } else if (type === 'error') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(150, now);
+                    osc.frequency.linearRampToValueAtTime(100, now + 0.3);
+                    gain.gain.setValueAtTime(0.1, now);
+                    gain.gain.linearRampToValueAtTime(0, now + 0.3);
+                    osc.start();
+                    osc.stop(now + 0.3);
+                } else if (type === 'crank') {
+                    osc.type = 'square';
+                    osc.frequency.setValueAtTime(100, now);
+                    osc.frequency.exponentialRampToValueAtTime(800, now + 0.05);
+                    gain.gain.setValueAtTime(0.05, now);
+                    gain.gain.exponentialRampToValueAtTime(0, now + 0.1);
+                    osc.start();
+                    osc.stop(now + 0.1);
+                } else if (type === 'pop') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(400, now);
+                    osc.frequency.exponentialRampToValueAtTime(100, now + 0.1);
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.exponentialRampToValueAtTime(0, now + 0.2);
+                    osc.start();
+                    osc.stop(now + 0.2);
+                }
+            } catch (e) {
+                console.warn("Audio error:", e);
+            }
+        }
+
+        // --- Layout Initialization ---
+        function initLayout() {
+            const container = document.getElementById('map');
+            const centerX = 250;
+            const centerY = 250;
+            const radius = 180;
+            const angles = [-90, -30, 30, 90, 150, 210]; 
+
+            activities.forEach((act, index) => {
+                const angleRad = (angles[index] * Math.PI) / 180;
+                const x = centerX + radius * Math.cos(angleRad) - 60; 
+                const y = centerY + radius * Math.sin(angleRad) - 60;
+
+                // Line
+                const line = document.createElement('div');
+                line.className = 'line';
+                line.style.width = '100px'; 
+                line.style.left = '250px';
+                line.style.top = '250px';
+                line.style.transform = `translateY(-50%) rotate(${angles[index]}deg)`;
+                container.appendChild(line);
+
+                // Bubble
+                const b = document.createElement('div');
+                b.className = 'bubble';
+                b.id = `bubble-${index}`;
+                b.style.left = `${x}px`;
+                b.style.top = `${y}px`;
+                b.onclick = () => handleBubbleClick(index);
+                renderBubbleContent(b, act);
+                container.appendChild(b);
+            });
+
+            fillGumballMachine();
+        }
+
+        function renderBubbleContent(element, activity) {
+            element.innerHTML = `<span class="icon">${activity.icon}</span>`;
+            if (currentMode === 'learn' || activity.fixed || element.classList.contains('correct')) {
+                element.innerHTML += `<span class="bubble-text">${activity.text}</span>`;
+            } else {
+                element.innerHTML += `<span class="bubble-text" style="color:#aaa; font-size:24px;">?</span>`;
+            }
+        }
+
+        // --- Interaction Logic ---
+        function handleBubbleClick(index) {
+            // Safe Audio Resume
+            if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(e=>console.log(e));
+            
+            activeBubbleIndex = index;
+            const act = activities[index];
+            const bubbleEl = document.getElementById(`bubble-${index}`);
+
+            document.querySelectorAll('.bubble').forEach(b => b.classList.remove('active'));
+            bubbleEl.classList.add('active');
+
+            if (currentMode === 'learn') {
+                speakText(act.text);
+                hideInputPanel();
+            } else {
+                // Test Mode
+                if (act.fixed) {
+                    speakText("This is an example. Read books.");
+                    hideInputPanel();
+                } else if (bubbleEl.classList.contains('correct')) {
+                    speakText("Correct. " + act.text);
+                    hideInputPanel();
+                } else {
+                    showInputPanel();
+                }
+            }
+        }
+
+        function toggleMode() {
+             if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(e=>console.log(e));
+
+            currentMode = currentMode === 'learn' ? 'test' : 'learn';
+            const btn = document.getElementById('mode-toggle');
+            const instr = document.getElementById('instruction-text');
+            const map = document.getElementById('map');
+            const machine = document.getElementById('gumball-machine-wrapper');
+
+            if (currentMode === 'test') {
+                btn.innerText = "Switch to STUDY Mode";
+                btn.style.backgroundColor = "#E74C3C";
+                instr.innerText = "Test Mode: Use the Gumball Machine to pick a student!";
+                speakText("Test mode activated. Spin the machine to pick a number.");
+                
+                // Show Machine
+                map.classList.add('test-active');
+                machine.classList.add('visible');
+            } else {
+                btn.innerText = "Switch to TEST Mode";
+                btn.style.backgroundColor = "var(--primary)";
+                instr.innerText = "Tap a bubble to learn!";
+                hideInputPanel();
+                document.querySelectorAll('.bubble').forEach(b => {
+                    b.classList.remove('correct', 'incorrect');
+                });
+
+                // Hide Machine
+                map.classList.remove('test-active');
+                machine.classList.remove('visible');
+            }
+
+            // Re-render bubbles
+            activities.forEach((act, idx) => {
+                const b = document.getElementById(`bubble-${idx}`);
+                renderBubbleContent(b, act);
+            });
+        }
+
+        // --- Input Panel Logic ---
+        function showInputPanel() {
+            document.getElementById('input-panel').classList.add('visible');
+            document.getElementById('user-input').value = '';
+            document.getElementById('user-input').focus();
+            document.getElementById('feedback').innerText = '';
+            speakText("What activity is this?");
+        }
+
+        function hideInputPanel() {
+            document.getElementById('input-panel').classList.remove('visible');
+        }
+
+        function checkAnswer() {
+            const input = document.getElementById('user-input').value.trim();
+            const correctText = activities[activeBubbleIndex].text;
+            const feedbackEl = document.getElementById('feedback');
+            const bubbleEl = document.getElementById(`bubble-${activeBubbleIndex}`);
+
+            if (input.toLowerCase() === correctText.toLowerCase()) {
+                playTone('success');
+                feedbackEl.innerText = "Splendid!";
+                feedbackEl.style.color = "green";
+                speakText(`Correct! ${correctText}.`);
+                bubbleEl.classList.add('correct');
+                bubbleEl.classList.remove('incorrect');
+                renderBubbleContent(bubbleEl, activities[activeBubbleIndex]);
+                setTimeout(hideInputPanel, 2000);
+            } else {
+                playTone('error');
+                feedbackEl.innerText = "Try again.";
+                feedbackEl.style.color = "red";
+                speakText("Not quite.");
+                bubbleEl.classList.add('incorrect');
+                setTimeout(() => bubbleEl.classList.remove('incorrect'), 500);
+            }
+        }
+
+        // --- Gumball Machine Logic ---
+        function fillGumballMachine() {
+            const globe = document.getElementById('globe-interior');
+            globe.innerHTML = '';
+            // Just create visuals for full machine
+            const colors = ['#e74c3c', '#3498db', '#2ecc71', '#f1c40f', '#9b59b6', '#e67e22'];
+            
+            // Add decorative balls
+            for(let i=0; i<30; i++) {
+                const b = document.createElement('div');
+                b.className = 'inner-ball';
+                b.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+                b.style.left = Math.random() * 140 + 'px';
+                b.style.top = (80 + Math.random() * 70) + 'px'; // Settle at bottom
+                b.style.zIndex = Math.floor(Math.random() * 10);
+                globe.appendChild(b);
+            }
+        }
+
+        function dispenseGumball() {
+            if (isDispensing) return;
+            if (availableNumbers.length === 0) {
+                speakText("The machine is empty! Click reset.");
+                return;
+            }
+            if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(e=>console.log(e));
+
+            isDispensing = true;
+            
+            // Pick Number
+            const randomIndex = Math.floor(Math.random() * availableNumbers.length);
+            const pickedNumber = availableNumbers[randomIndex];
+            availableNumbers.splice(randomIndex, 1); // Remove from pool
+
+            // Animation
+            const crank = document.getElementById('crank');
+            const globe = document.getElementById('globe-interior');
+            const resultBall = document.getElementById('result-ball');
+
+            // 1. Reset Result Ball (Force Reflow)
+            resultBall.classList.remove('drop');
+            resultBall.style.transform = 'scale(0)';
+            void resultBall.offsetWidth; // MAGIC LINE: Forces browser to realize class is gone
+
+            // 2. Turn Crank & Shake
+            crank.style.transition = 'transform 0.5s ease-in-out'; // Ensure transition is on
+            crank.style.transform = 'rotate(360deg)';
+            globe.style.animation = 'shakeGlobe 0.5s ease-in-out';
+            
+            // Crank Sound
+            setTimeout(() => playTone('crank'), 0);
+            setTimeout(() => playTone('crank'), 200);
+
+            // 3. Drop Ball Logic
+            setTimeout(() => {
+                // Reset Crank without animation snap
+                crank.style.transition = 'none';
+                crank.style.transform = 'rotate(0deg)';
+                
+                globe.style.animation = '';
+                
+                // Set color and number
+                const colors = ['#e74c3c', '#3498db', '#2ecc71', '#f1c40f', '#9b59b6'];
+                const color = colors[pickedNumber % colors.length];
+                
+                resultBall.innerText = pickedNumber;
+                resultBall.style.background = `radial-gradient(circle at 30% 30%, #fff, ${color})`;
+                resultBall.classList.add('drop');
+                
+                playTone('pop');
+
+                // Speak Result
+                setTimeout(() => {
+                    speakText("Number " + pickedNumber);
+                    isDispensing = false;
+                }, 800);
+
+            }, 600); // 600ms = wait for crank spin to finish
+        }
+
+        function resetMachine() {
+            availableNumbers = Array.from({length: 22}, (_, i) => i + 1);
+            speakText("Machine reset.");
+            const resultBall = document.getElementById('result-ball');
+            resultBall.classList.remove('drop');
+            resultBall.style.transform = 'scale(0)';
+        }
+
+        // --- TTS & STT ---
+        function loadVoices() {
+            voices = window.speechSynthesis.getVoices();
+        }
+        if (speechSynthesis.onvoiceschanged !== undefined) {
+            speechSynthesis.onvoiceschanged = loadVoices;
+        }
+
+        function speakText(text) {
+            window.speechSynthesis.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            const ukVoice = voices.find(v => v.lang.includes('GB')) || voices[0];
+            if (ukVoice) utterance.voice = ukVoice;
+            utterance.rate = 0.9;
+            window.speechSynthesis.speak(utterance);
+        }
+
+        function startListening() {
+            if (!('webkitSpeechRecognition' in window)) {
+                alert("Use Chrome for Speech Recognition.");
+                return;
+            }
+            const recognition = new webkitSpeechRecognition();
+            recognition.lang = 'en-GB';
+            const micBtn = document.getElementById('mic-btn');
+            micBtn.style.background = "red";
+            micBtn.innerText = "Listening...";
+            
+            recognition.start();
+
+            recognition.onresult = (event) => {
+                const text = event.results[0][0].transcript.replace(/[.,\/#!$%\^&\*;:{}=\-_`~()]/g,"");
+                document.getElementById('user-input').value = text;
+                checkAnswer();
+            };
+            
+            recognition.onend = () => {
+                micBtn.style.background = "#9b59b6";
+                micBtn.innerText = "🎤 Speak";
+            };
+        }
+
+        document.getElementById('user-input').addEventListener("keypress", (e) => {
+            if (e.key === "Enter") checkAnswer();
+        });
+
+        window.onload = function() {
+            initLayout();
+            loadVoices();
+        };
+
+    </script>
+</body>
+</html>
